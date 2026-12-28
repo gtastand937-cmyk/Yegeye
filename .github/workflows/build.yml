@@ -52,7 +52,7 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-            - name: Create debug keystore
+      - name: Create debug keystore
         shell: bash
         run: |
           [ -f debug.keystore ] || keytool -genkeypair -keystore debug.keystore \

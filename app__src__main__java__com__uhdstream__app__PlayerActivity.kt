@@ -70,6 +70,7 @@ class PlayerActivity : AppCompatActivity() {
     )
 
     companion object {
+        fun playing() = current != null
         @Volatile var current: PlayerActivity? = null
         private val GOLD = Color.parseColor("#FFFFFF")
         private val GOLD_LIGHT = Color.parseColor("#FFFFFF")
@@ -686,7 +687,7 @@ class PlayerActivity : AppCompatActivity() {
             setShowSubtitleButton(false)
             // never cover the video with a black shutter while sound is already playing
             setShutterBackgroundColor(Color.TRANSPARENT)
-            setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING)
+            setShowBuffering(PlayerView.SHOW_BUFFERING_NEVER)
             isFocusable = true
             isFocusableInTouchMode = true
         }
@@ -1520,6 +1521,15 @@ class PlayerActivity : AppCompatActivity() {
         player = p
         playerView.player = p
         var codecChecked = false
+        // our white shining line replaces the built-in ring
+        showLoading("Loading")
+        p.addListener(object : Player.Listener {
+            override fun onPlaybackStateChanged(state: Int) {
+                if (player !== p || switchingDub) return
+                if (state == Player.STATE_BUFFERING) showLoading("Loading")
+                else if (state == Player.STATE_READY) hideLoading()
+            }
+        })
 
         p.addListener(object : Player.Listener {
             // MKV/MP4 can contain video or audio codecs this phone can't decode (HEVC 10-bit, Dolby Vision,

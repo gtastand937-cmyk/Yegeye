@@ -37,6 +37,13 @@ class MainActivity : AppCompatActivity() {
     private var siteWeb: WebView? = null
     private var logoSplash: LogoSplashOverlay? = null
     private val web: WebView get() = siteWeb ?: appWeb   // the one currently on screen
+    private var pageDied = false
+
+    override fun onResume() {
+        super.onResume()
+        if (pageDied) { pageDied = false; recreate() }
+    }
+
     private val playerLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
         val p = r.data?.getStringExtra("trailerOf")
         if (!p.isNullOrEmpty()) appWeb.evaluateJavascript("window.__trailerOnly(" + JSONObject.quote(p) + ")", null)
@@ -125,7 +132,8 @@ class MainActivity : AppCompatActivity() {
             override fun onRenderProcessGone(v: WebView, detail: android.webkit.RenderProcessGoneDetail): Boolean {
                 // without this Android kills the whole app when the page process dies
                 CrashReport.note(this@MainActivity, "Web page process stopped (crashed=${detail.didCrash()})")
-                v.post { recreate() }
+                // never restart underneath the video player: reload the page once the user is back
+                if (PlayerActivity.playing()) pageDied = true else v.post { recreate() }
                 return true
             }
             override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): WebResourceResponse? {

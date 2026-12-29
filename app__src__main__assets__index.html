@@ -874,6 +874,8 @@ h1 b{-webkit-text-fill-color:transparent;color:transparent;background-clip:text;
 *,*::before,*::after{backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
 #chList .ch{content-visibility:auto;contain-intrinsic-size:auto 64px}
 </style>
+<style>*,*::before,*::after{-webkit-backdrop-filter:none!important;backdrop-filter:none!important}</style>
+<style>#spin,.spin{display:none!important}</style>
 </head>
 <body>
 <style id="uhd-intro-style">
@@ -1054,7 +1056,7 @@ function tick(el,dx,dy,now){
   st.lastTime=now;states.set(el,st);
 }
 document.addEventListener('scroll',function(e){
-  var t=e.target;if(!t)return;
+  if(!on('nav'))return;var t=e.target;if(!t)return;
   var el=null;
   if(t.nodeType===9)el=document.scrollingElement||document.documentElement;
   else if(t.nodeType===1)el=t.matches(SCROLLERS)?t:(t.closest?t.closest(SCROLLERS):null);
@@ -1993,7 +1995,7 @@ function renderDet(it,m){
         const queue=[];
         let running=0;
         const pump=()=>{
-          while(running<6&&queue.length&&D.id===curDetId){
+          while(running<2&&queue.length&&D.id===curDetId){
             const v=queue.shift();
             running++;
             probeOne(v).finally(()=>{running--;pump()});
@@ -2386,7 +2388,7 @@ function startBackgroundPlayableProbe(se,ep,pushToNative){
     }
   };
   const pump=()=>{
-    while(!window.__switching&&running<6&&queue.length&&D.id===curId){
+    while(!window.__switching&&running<2&&queue.length&&D.id===curId){
       const cand=queue.shift();
       const k=verKey(cand);
       if(probed.has(k))continue;
@@ -2497,7 +2499,7 @@ async function play(se,ep){
             const c=waiting[i];
             let ok;
             if(isDef(c))ok=pending===0&&(searchDone||defIds.slice(0,defIds.indexOf(c.provider)).every(id=>doneProv.has(id)));
-            else ok=pending<6&&!defRun&&(searchDone||!defSearching())&&!waiting.some(isDef);
+            else ok=pending<3&&!defRun&&(searchDone||!defSearching())&&!waiting.some(isDef);
             if(!ok){i++;continue}
             waiting.splice(i,1);lastStart=now;tryCand(c);
             if(isDef(c))break;

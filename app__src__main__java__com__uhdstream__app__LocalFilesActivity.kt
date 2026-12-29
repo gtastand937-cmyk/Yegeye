@@ -78,6 +78,14 @@ class LocalFilesActivity : AppCompatActivity() {
         grant = Button(this).apply {
             text = "Allow access to files"
             setOnClickListener { askPermission() }
+            isFocusable = true
+            // clear focus highlight for TV remotes
+            fun paint(on: Boolean) {
+                setBackgroundColor(if (on) Color.WHITE else Color.DKGRAY)
+                setTextColor(if (on) Color.BLACK else Color.WHITE)
+            }
+            paint(false)
+            setOnFocusChangeListener { _, has -> paint(has) }
         }
         list = ListView(this).apply {
             selector = ColorDrawable(0x66ffffff) // visible TV remote focus
@@ -140,6 +148,7 @@ class LocalFilesActivity : AppCompatActivity() {
                 try {
                     startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
                 } catch (_: Exception) {
+                    try { startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))) } catch (_: Exception) {}
                     Toast.makeText(this, "Turn on file access for this app in device settings", Toast.LENGTH_LONG).show()
                 }
             }
@@ -227,6 +236,22 @@ class LocalFilesActivity : AppCompatActivity() {
                 super.getView(position, convertView, parent).also { (it as TextView).setTextColor(Color.WHITE) }
         }
         focusFirst()
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus && grant.visibility == View.VISIBLE) focusFirst()
+    }
+
+    // While access is missing, the grant button is the only thing to do: OK on the remote always presses it
+    override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
+        val k = event.keyCode
+        if (grant.visibility == View.VISIBLE && (k == android.view.KeyEvent.KEYCODE_DPAD_CENTER ||
+                    k == android.view.KeyEvent.KEYCODE_ENTER || k == android.view.KeyEvent.KEYCODE_NUMPAD_ENTER)) {
+            if (event.action == android.view.KeyEvent.ACTION_UP) askPermission()
+            return true
+        }
+        return super.dispatchKeyEvent(event)
     }
 
     /** Give the remote something selected: leaves touch mode, which TV boxes need. */

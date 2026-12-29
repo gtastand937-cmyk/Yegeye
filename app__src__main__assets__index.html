@@ -902,7 +902,7 @@ var S=window.UHDIntro={done:false,suppressLaunchSound:true};
 if(/[?&]downloads=1/.test(location.search)){S.done=true;S.suppressLaunchSound=false;try{root.remove()}catch(e){}try{window.dispatchEvent(new Event('uhd:intro-done'))}catch(e){}return}
 var CAP=15000;
 var started=false,finished=false,animDone=false,ready=false,startedAt=0,waitTimer=null,launch=null;
-var soundOn=function(){try{return localStorage.getItem('uhd_sounds')!=='false'}catch(e){return true}};
+var on=function(k){try{return localStorage.getItem('uhd_snd_'+k)==='true'}catch(e){return false}};var soundOn=function(){return on('launch')};
 // TV and phone get different intros: horizontal cinematic lockup on TV, stacked portrait lockup on mobile
 var mode=null;try{mode=localStorage.getItem('ui_mode')}catch(e){}
 if(!mode)mode=(!(window.matchMedia&&matchMedia('(pointer:coarse)').matches)&&innerWidth>innerHeight)?'tv':'mobile';
@@ -985,7 +985,7 @@ document.addEventListener('DOMContentLoaded',function(){
 (function(){
 'use strict';
 var AC=window.AudioContext||window.webkitAudioContext,ac=null;
-var soundOn=function(){try{return localStorage.getItem('uhd_sounds')!=='false'}catch(e){return true}};
+var on=function(k){try{return localStorage.getItem('uhd_snd_'+k)==='true'}catch(e){return false}};var soundOn=function(){return on('tap')||on('nav')};
 function engine(){
   if(!AC)return null;
   if(!ac){try{ac=new AC()}catch(e){return null}}
@@ -1028,18 +1028,18 @@ var SCROLLERS='.shelf-track,#chList,#catTabs,#tabs,#grid,#favList,.page-panel,#d
 // phones: a tap also focuses the button, so ignore the focus sound right after a touch
 ['pointerdown','touchstart','mousedown'].forEach(function(t){document.addEventListener(t,function(){lastPointer=performance.now()},{capture:true,passive:true})});
 document.addEventListener('click',function(e){
-  if(e.target&&e.target.closest&&e.target.closest(CLICKABLE))play(false,false);
+  if(e.target&&e.target.closest&&e.target.closest(CLICKABLE)&&on('tap'))play(false,false);
 },true);
 // TV remote: moving focus plays the same sound
 document.addEventListener('focusin',function(e){
-  var t=Date.now();
+  var t=Date.now();if(!on('nav'))return;
   if(performance.now()-lastPointer<700||t-lastScroll<260||t-lastFocus<110)return;
   if(e.target&&e.target.matches&&e.target.matches(CLICKABLE)){lastFocus=t;play(false,false)}
 });
 // adaptive scroll ticks: cadence follows the measured scroll speed
 var states=new WeakMap(),positions=new WeakMap();
 function tick(el,dx,dy,now){
-  if(!soundOn())return;
+  if(!on('nav'))return;
   var dist=Math.hypot(dx,dy);if(dist<0.5)return;
   var st=states.get(el);
   if(!st)st={lastTime:now,velocity:0,bank:0,lastSound:0};
@@ -1170,6 +1170,9 @@ document.addEventListener('scroll',function(e){
         </div>
         <button class="set-pill" id="pinBtn">Set PIN</button>
       </div>
+    <div class="set-row"><div class="set-row-text"><b>Navigation sound</b><small>Remote focus and scrolling</small></div><button class="set-switch" data-snd="nav" role="switch" aria-checked="false" aria-label="Navigation sound"></button></div>
+    <div class="set-row"><div class="set-row-text"><b>Tap sound</b><small>Buttons and posters</small></div><button class="set-switch" data-snd="tap" role="switch" aria-checked="false" aria-label="Tap sound"></button></div>
+    <div class="set-row"><div class="set-row-text"><b>Launch sound</b><small>Intro when the app opens</small></div><button class="set-switch" data-snd="launch" role="switch" aria-checked="false" aria-label="Launch sound"></button></div>
     </div>
   </div>
 
@@ -2290,7 +2293,7 @@ let LASTPLAY={};
 function cwList(){try{const a=JSON.parse(localStorage.getItem("cw1")||"[]");return Array.isArray(a)?a.filter(c=>c&&c.it):[]}catch(e){return[]}}
 function cwStore(a){try{localStorage.setItem("cw1",JSON.stringify(a.slice(0,15)))}catch(e){}cwRender()}
 function cwSave(se,ep,provider){
-  const it=window.CW_ITEM;if(!it||typeof D==="undefined"||!D||it.id!==D.id||it._mature||D.mature)return;
+  const it=window.CW_ITEM;if(!it||typeof D==="undefined"||!D||it.id!==D.id||it._mature||(D.mature&&!se))return;
   const {videos,...slim}=it;
   cwStore([{it:slim,se:se||0,ep:ep||0,provider},...cwList().filter(c=>c.it.id!==it.id)]);
 }
@@ -3663,5 +3666,13 @@ html:not(.tv) .nb.on{color:#fff;background:none}
 @keyframes rise{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
 </style>
+<script>
+document.querySelectorAll('[data-snd]').forEach(function(b){
+  var key='uhd_snd_'+b.dataset.snd;
+  function paint(v){b.classList.toggle('on',v);b.setAttribute('aria-checked',String(v))}
+  try{paint(localStorage.getItem(key)==='true')}catch(e){}
+  b.addEventListener('click',function(){var v=!b.classList.contains('on');paint(v);try{localStorage.setItem(key,String(v))}catch(e){}});
+});
+</script>
 </body>
 </html>

@@ -901,7 +901,7 @@ h1 b{-webkit-text-fill-color:transparent;color:transparent;background-clip:text;
 var root=document.getElementById('uhd-intro');
 var vid=document.getElementById('uhd-vid');
 var S=window.UHDIntro={done:false,suppressLaunchSound:true};
-if(/[?&]downloads=1/.test(location.search)){S.done=true;S.suppressLaunchSound=false;try{root.remove()}catch(e){}try{window.dispatchEvent(new Event('uhd:intro-done'))}catch(e){}return}
+if(true){S.done=true;S.suppressLaunchSound=false;try{root.remove()}catch(e){}try{window.dispatchEvent(new Event('uhd:intro-done'))}catch(e){}return}
 var CAP=15000;
 var started=false,finished=false,animDone=false,ready=false,startedAt=0,waitTimer=null,launch=null;
 var on=function(k){try{return localStorage.getItem('uhd_snd_'+k)==='true'}catch(e){return false}};var soundOn=function(){return on('launch')};
@@ -1174,7 +1174,7 @@ document.addEventListener('scroll',function(e){
       </div>
     <div class="set-row"><div class="set-row-text"><b>Navigation sound</b><small>Remote focus and scrolling</small></div><button class="set-switch" data-snd="nav" role="switch" aria-checked="false" aria-label="Navigation sound"></button></div>
     <div class="set-row"><div class="set-row-text"><b>Tap sound</b><small>Buttons and posters</small></div><button class="set-switch" data-snd="tap" role="switch" aria-checked="false" aria-label="Tap sound"></button></div>
-    <div class="set-row"><div class="set-row-text"><b>Launch sound</b><small>Intro when the app opens</small></div><button class="set-switch" data-snd="launch" role="switch" aria-checked="false" aria-label="Launch sound"></button></div>
+    
     </div>
   </div>
 
@@ -2315,6 +2315,8 @@ function cwRender(){
   };
 }
 setTimeout(cwRender,0);
+// if Android reloaded the app while the player was open, go back to the title that was playing
+setTimeout(()=>{try{const b=JSON.parse(localStorage.getItem("back1")||"null");localStorage.removeItem("back1");if(b&&b.it&&Date.now()-b.t<14400000)openDet(b.it)}catch(e){}},800);
 // ---- provider health check (Settings) ----
 (function(){
   const stat=document.getElementById("provStat");if(!stat)return;
@@ -2438,6 +2440,7 @@ async function play(se,ep){
     if(PIN&&!askPin())return;
   }
   LASTPLAY={se,ep};
+  try{const {videos,...slim}=window.CW_ITEM||{};if(slim.id===D.id)localStorage.setItem("back1",JSON.stringify({it:slim,t:Date.now()}))}catch(e){}
   RK="pos:"+(D.title||"")+(se?":"+se+":"+ep:"");
   $("#sheet").classList.remove("open");V.playbackRate=1;$("#spd").textContent="1×";showUI();
   const NATIVE=!!(window.Android&&Android.playNative);

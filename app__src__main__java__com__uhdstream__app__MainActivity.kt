@@ -45,6 +45,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private val playerLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
+        appWeb.evaluateJavascript("localStorage.removeItem('back1')", null)   // page survived: nothing to restore
         val p = r.data?.getStringExtra("trailerOf")
         if (!p.isNullOrEmpty()) appWeb.evaluateJavascript("window.__trailerOnly(" + JSONObject.quote(p) + ")", null)
         val dub = r.data?.getIntExtra("dub", -1) ?: -1
@@ -89,14 +90,7 @@ class MainActivity : AppCompatActivity() {
         CookieManager.getInstance().setAcceptCookie(true)
         installShield()
         applyUiMode(getSharedPreferences("ui", MODE_PRIVATE).getString("mode", "") ?: "")
-        val splash = LogoSplashOverlay(this) {
-            logoSplash = null
-            if (!isFinishing && !isDestroyed) {
-                appWeb.loadUrl("file:///android_asset/index.html")
-            }
-        }
-        logoSplash = splash
-        addContentView(splash, android.view.ViewGroup.LayoutParams(-1, -1))
+        appWeb.loadUrl("file:///android_asset/index.html")
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
                 if (siteWeb != null) siteBack()

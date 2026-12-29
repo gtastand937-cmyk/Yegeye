@@ -91,6 +91,13 @@ class MainActivity : AppCompatActivity() {
         installShield()
         applyUiMode(getSharedPreferences("ui", MODE_PRIVATE).getString("mode", "") ?: "")
         appWeb.loadUrl("file:///android_asset/index.html")
+        // the page loads behind the animated splash
+        // not after a silent reload, only on a real launch
+        if (savedInstanceState == null) {
+            val splash = LogoSplashOverlay(this) { logoSplash = null; appWeb.requestFocus() }
+            logoSplash = splash
+            addContentView(splash, android.view.ViewGroup.LayoutParams(-1, -1))
+        }
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
                 if (siteWeb != null) siteBack()

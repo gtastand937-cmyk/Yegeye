@@ -1280,7 +1280,8 @@
     loadBaseUrls(false).catch(() => {});
     // use the bundled/cached manifest right away, then refresh it from our repo and install every provider
     try { await Promise.race([refreshManifest(true), new Promise(r => setTimeout(r, 6000))]); } catch (_) {}
-    installAllProviders(false).catch(() => {});
+    // installing every provider is heavy: wait until the app has settled
+    setTimeout(() => installAllProviders(false).catch(() => {}), 15000);
     return MANIFEST;
   }
 

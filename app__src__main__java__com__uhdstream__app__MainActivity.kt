@@ -96,6 +96,9 @@ class MainActivity : AppCompatActivity() {
         if (savedInstanceState == null) {
             val splash = LogoSplashOverlay(this) { logoSplash = null; appWeb.requestFocus() }
             logoSplash = splash
+            splash.ready = { done ->
+                appWeb.evaluateJavascript("document.querySelectorAll('#shelves .shelf').length>=2") { done(it == "true") }
+            }
             addContentView(splash, android.view.ViewGroup.LayoutParams(-1, -1))
         }
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {

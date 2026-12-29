@@ -1,81 +1,84 @@
 package com.uhdstream.app
 
+import android.animation.ObjectAnimator
 import android.animation.ValueAnimator
 import android.app.Activity
-import android.graphics.*
+import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
+import android.os.SystemClock
+import android.view.Gravity
 import android.view.View
-import android.view.animation.LinearInterpolator
+import android.view.animation.DecelerateInterpolator
+import android.widget.FrameLayout
+import android.widget.ImageView
 
-/** Animated start screen: the logo settles in, a red light sweeps past and a red line opens under it. */
-class LogoSplashOverlay(activity: Activity, private val onDone: () -> Unit) : View(activity) {
-    private val logo = BitmapFactory.decodeResource(resources, R.drawable.uhd_logo)
-    private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-    private val glow = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val box = RectF()
-    private var t = 0f          // 0..1 across the whole splash
+/**
+ * Start screen that stays until the catalogue is on screen (4s at least, 20s at most).
+ * Only moves ready-made GPU layers, so nothing is redrawn per frame.
+ */
+class LogoSplashOverlay(activity: Activity, private val onDone: () -> Unit) : FrameLayout(activity) {
+    /** Calls back with true once the catalogue has loaded. */
+    var ready: (((Boolean) -> Unit) -> Unit)? = null
     private var finished = false
-    private val anim = ValueAnimator.ofFloat(0f, 1f).apply {
-        duration = 4500
-        interpolator = LinearInterpolator()
-        addUpdateListener {
-            t = it.animatedFraction
-            alpha = if (t > 0.92f) (1f - t) / 0.08f else 1f
-            invalidate()
-            if (t >= 1f) finish()
-        }
-    }
+    private val start = SystemClock.uptimeMillis()
+    private val dp = resources.displayMetrics.density
+    private var pulse: ObjectAnimator? = null
 
     init {
-        isClickable = true      // taps don't reach the page underneath
-        anim.start()
-    }
+        setBackgroundColor(Color.BLACK)
+        isClickable = true
+        val m = resources.displayMetrics
+        val side = minOf(m.widthPixels, m.heightPixels)
+        val size = (side * 0.52f).toInt()
 
-    private fun ease(from: Float, to: Float): Float {
-        val x = ((t - from) / (to - from)).coerceIn(0f, 1f)
-        return 1f - (1f - x) * (1f - x) * (1f - x)
-    }
-
-    override fun onDraw(c: Canvas) {
-        val w = width.toFloat()
-        val h = height.toFloat()
-        c.drawColor(Color.BLACK)
-
-        // diagonal red light sweep
-        val sweep = ease(0.08f, 0.6f)
-        val x = -w * 0.6f + w * 1.9f * sweep
-        glow.shader = LinearGradient(x, 0f, x + w * 0.35f, w * 0.18f,
-            intArrayOf(0x00FF0A14, 0x66FF0A14, 0x00FF0A14), null, Shader.TileMode.CLAMP)
-        c.drawRect(0f, 0f, w, h, glow)
-
-        // logo: fade and settle
-        val appear = ease(0f, 0.22f)
-        val size = minOf(w, h) * 0.52f * (1.16f - 0.16f * appear)
-        box.set((w - size) / 2f, (h - size) / 2f, (w + size) / 2f, (h + size) / 2f)
-        paint.alpha = (255 * appear).toInt()
-        c.drawBitmap(logo, null, box, paint)
-
-        // red line opening from the centre
-        val half = minOf(w, h) * 0.36f * ease(0.2f, 0.45f)
-        if (half > 1f) {
-            val y = box.bottom + minOf(w, h) * 0.07f
-            val th = resources.displayMetrics.density * 2f
-            glow.shader = LinearGradient(w / 2f - half, y, w / 2f + half, y,
-                intArrayOf(0x00FF0A14, 0xFFFF2A32.toInt(), 0x00FF0A14), null, Shader.TileMode.CLAMP)
-            c.drawRect(w / 2f - half, y, w / 2f + half, y + th, glow)
+        val logo = ImageView(activity).apply {
+            setImageResource(R.drawable.uhd_logo)
+            alpha = 0f; scaleX = 1.12f; scaleY = 1.12f
         }
+        addView(logo, LayoutParams(size, size, Gravity.CENTER))
+
+        val line = View(activity).apply {
+            background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
+                intArrayOf(0x00FF0A14, 0xFFFF2A32.toInt(), 0x00FF0A14))
+            scaleX = 0f
+            translationY = size / 2f + side * 0.07f
+        }
+        addView(line, LayoutParams((side * 0.72f).toInt(), (2 * dp).toInt(), Gravity.CENTER))
+
+        logo.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(1100)
+            .setInterpolator(DecelerateInterpolator(2f)).withLayer().start()
+        line.animate().scaleX(1f).setStartDelay(600).setDuration(900)
+            .setInterpolator(DecelerateInterpolator()).withLayer()
+            .withEndAction {
+                // gentle breathing while the catalogue is still loading
+                pulse = ObjectAnimator.ofFloat(line, View.ALPHA, 1f, 0.3f).apply {
+                    duration = 900; repeatCount = ValueAnimator.INFINITE; repeatMode = ValueAnimator.REVERSE
+                    start()
+                }
+            }.start()
+        postDelayed({ check() }, 4000)
     }
 
-    private fun finish() {
+    private fun check() {
+        if (finished) return
+        val ask = ready
+        if (ask == null || SystemClock.uptimeMillis() - start > 20000) { close(); return }
+        ask { ok -> if (ok) close() }
+        postDelayed({ check() }, 500)
+    }
+
+    private fun close() {
         if (finished) return
         finished = true
-        post {
+        pulse?.cancel()
+        animate().alpha(0f).setDuration(400).withLayer().withEndAction {
             (parent as? android.view.ViewGroup)?.removeView(this)
             onDone()
-        }
+        }.start()
     }
 
     fun cancel() {
         finished = true
-        anim.cancel()
+        pulse?.cancel()
     }
 }

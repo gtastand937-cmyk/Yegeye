@@ -1932,8 +1932,8 @@ function renderDet(it,m){
     <div class="tags">${tags.map(t=>`<span class="tag">${esc(t)}</span>`).join("")}</div>
     <div style="display:flex;gap:10px;margin:14px 0 4px">
       <button class="play" id="pb" style="margin:0;flex:1">${unreleasedDate?"⏳ Not Released Yet":"▶ Play"}</button>
-      <button class="play" id="tb" style="margin:0;flex:1;background:#111111;color:var(--ac2);border:1px solid var(--line)" ${trailer?"":"disabled"}>${!trailer?"Trailer not available":unreleasedDate?"🎬 Play Trailer":"🎬 Watch Trailer"}</button>
-      <button class="play" id="dlb" style="margin:0;flex:0 0 50px;padding:13px 0;background:#111111;color:var(--ac2);border:1px solid var(--line)" title="Download" ${unreleasedDate?"hidden":""}>⬇</button>
+      <button class="play" id="tb" style="margin:0;flex:1;background:#fff;color:#000;border:1px solid #fff" ${trailer?"":"disabled"}>${!trailer?"Trailer not available":unreleasedDate?"🎬 Play Trailer":"🎬 Watch Trailer"}</button>
+      <button class="play" id="dlb" style="margin:0;flex:0 0 50px;padding:13px 0;background:#fff;color:#000;border:1px solid #fff" title="Download" ${unreleasedDate?"hidden":""}>⬇</button>
     </div>
     <div id="pnote" style="font-size:12.5px;color:var(--ac2);margin:4px 0 8px">${unreleasedDate?"Not released yet ("+esc(unreleasedDate)+")":"Checking stream availability…"}</div>
     <button class="sn" id="hideT" style="margin:8px 0">🚫 Hide this title</button>
@@ -2145,10 +2145,10 @@ function provCall(method,...args){
   });
 }
 // default streaming providers: tried first, in this order (editable in Settings). Others are the automatic fallback.
-const DEF_FALLBACK=["moviebox","castle","movieBoxWeb","1flex","hdhub4u"];
-let DEF_PROVS=(()=>{try{const a=JSON.parse(localStorage.getItem("defProv1"));if(Array.isArray(a))return a.map(String).filter(Boolean).slice(0,5)}catch(e){}return DEF_FALLBACK.slice()})();
+const DEF_FALLBACK=["moviebox","movieBoxWeb","castle","1flex","hdhub4u"];
+let DEF_PROVS=(()=>{try{const a=JSON.parse(localStorage.getItem("defProv2"));if(Array.isArray(a))return a.map(String).filter(Boolean).slice(0,5)}catch(e){}return DEF_FALLBACK.slice()})();
 window.getDefProvs=()=>DEF_PROVS.slice();
-window.setDefProvs=list=>{DEF_PROVS=[...new Set((list||[]).map(String).filter(Boolean))].slice(0,5);try{localStorage.setItem("defProv1",JSON.stringify(DEF_PROVS))}catch(e){}};
+window.setDefProvs=list=>{DEF_PROVS=[...new Set((list||[]).map(String).filter(Boolean))].slice(0,5);try{localStorage.setItem("defProv2",JSON.stringify(DEF_PROVS))}catch(e){}};
 const provRank=id=>{const i=DEF_PROVS.indexOf(String(id));if(i>=0)return i;const j=PROVS.findIndex(p=>p.id===id);return 10+(j<0?999:j)};
 const provPriority=v=>provRank(v&&v.provider);
 // ---- default audio language: 1st choice, dual/multi audio, 2nd choice, unnamed (original), anything else ----
@@ -2453,7 +2453,7 @@ async function play(se,ep){
     // 1. Check already-verified playable providers first
     const prePlayable=getPlayableVers(se,ep);
     prePlayable.sort((a,b)=>verLang(a)-verLang(b)||provPriority(a)-provPriority(b));
-    for(const cand of prePlayable.filter(v=>verLang(v)<=1)){
+    for(const cand of prePlayable.filter(v=>verLang(v)<=1&&v.provider===getDefProvs()[0])){
       const r=await requestPlay(cand,true,se,ep);
       if(good(r)){winR=r;winV=cand;break}
     }
@@ -2468,36 +2468,33 @@ async function play(se,ep){
         const waiting=[],tried=new Set(),doneProv=new Set();
         const enabledIds=enabledNativeProviders().map(p=>p.id);
         const defIds=getDefProvs().filter(id=>enabledIds.includes(id)).slice(0,3); // the first 3 from Settings are the main ones
-        const isDef=c=>defIds.includes(c.provider)||c.provider===lastProv;
+        const isDef=c=>defIds.includes(c.provider);
+      let defRun=0;
         const defSearching=()=>defIds.some(id=>!doneProv.has(id));
         const take=hit=>{if(hit&&!resolvedFirst){resolvedFirst=hit;resolve(hit)}};
         const finish=()=>{if(searchDone&&pending===0&&!waiting.length&&!resolvedFirst){if(best)take(best);else resolve(null)}};
         const tryCand=async(cand)=>{
-          pending++;
+          pending++;if(isDef(cand))defRun++;
           try{
             let r=await withT(requestPlay(cand,true,se,ep),14000).catch(e=>{PROV_SERR[cand.provider]=String(e&&e.message||e);return null});
             if(!good(r)&&cand.fallbackSubjectId)r=await withT(requestPlay({provider:cand.provider,subjectId:cand.fallbackSubjectId,detailPath:cand.fallbackDetailPath||cand.detailPath,isTv:cand.isTv},true,se,ep),9000);
             if(!good(r))r=await withT(requestPlay(cand,false,se,ep),9000);
             if(good(r)){
               markPlayableVer(cand,se,ep);
-              // another language: give the preferred one 3 more seconds to answer before settling
-              const rank=Math.min(verLang(cand),...sources(r).map(x=>srcLang(x)));
-              if(!best)setTimeout(()=>take(best),3000);
-              if(!best||rank<best.rank)best={r,v:cand,rank};
-              if(rank===0)take(best);
+              best={r,v:cand};take(best);   // providers are tried in order, so the first that works wins
             }
           }catch(_){}
-          finally{pending--;pump()}
+          finally{pending--;if(isDef(cand))defRun--;pump()}
         };
         const pump=()=>{
           if(resolvedFirst||PLAY_CANCEL>=myPlay){finish();return}
-          waiting.sort((a,b)=>(b.provider===lastProv)-(a.provider===lastProv)||verLang(a)-verLang(b)||provPriority(a)-provPriority(b));
+          waiting.sort((a,b)=>provPriority(a)-provPriority(b)||verLang(a)-verLang(b));
           const now=Date.now();
           for(let i=0;i<waiting.length;){
             const c=waiting[i];
             let ok;
-            if(isDef(c))ok=pending===0||now-lastStart>=STAGGER;
-            else ok=pending<6&&((!defSearching()&&!waiting.some(isDef))||now-t0>=OTHERS_AFTER);
+            if(isDef(c))ok=pending===0&&(searchDone||defIds.slice(0,defIds.indexOf(c.provider)).every(id=>doneProv.has(id)));
+            else ok=pending<6&&!defRun&&(searchDone||!defSearching())&&!waiting.some(isDef);
             if(!ok){i++;continue}
             waiting.splice(i,1);lastStart=now;tryCand(c);
             if(isDef(c))break;
@@ -2511,7 +2508,7 @@ async function play(se,ep){
         resolveProvidersStreaming(D.title,D.year,items=>add(sortVersByPriority(items)),id=>{doneProv.add(id);pump()})
           .then(()=>{searchDone=true;pump()}).catch(()=>{searchDone=true;pump()});
       });
-      const hit=await withT(firstPromise,24000).catch(()=>null);
+      const hit=await withT(firstPromise,45000).catch(()=>null);
       if(hit||best){winR=(hit||best).r;winV=(hit||best).v}
     }
 

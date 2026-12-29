@@ -496,6 +496,7 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     private fun showControls() {
+        if (isInPictureInPictureMode) return
         hideAt = System.currentTimeMillis() + if (tvMode) 8000L else 4000L
         if (locked) { unlockBtn.visibility = View.VISIBLE; return }
         if (overlay.visibility != View.VISIBLE) overlay.visibility = View.VISIBLE
@@ -768,32 +769,15 @@ class PlayerActivity : AppCompatActivity() {
         root.addView(info, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM or Gravity.START))
 
         loadingBox = LinearLayout(this).apply {
-            if (isLive) {
-                orientation = LinearLayout.VERTICAL
-                gravity = Gravity.CENTER_HORIZONTAL
-            } else {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                setPadding(dp(18), dp(12), dp(20), dp(12))
-                background = GradientDrawable().apply {
-                    setColor(0xEE0B0F1A.toInt()); cornerRadius = dp(16).toFloat(); setStroke(dp(1), GOLD)
-                }
-            }
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
             visibility = View.GONE
             isClickable = false   // never blocks the player controls underneath
         }
-        if (isLive) {
-            loadingBox.addView(ShineLine(this), LinearLayout.LayoutParams(dp(if (tvMode) 340 else 240), dp(16)))
-            loadingText = TextView(this).apply {
-                setTextColor(0xB3FFFFFF.toInt()); textSize = 13f; typeface = Typeface.DEFAULT_BOLD
-                letterSpacing = 0.12f; setPadding(0, dp(10), 0, 0)
-            }
-        } else {
-            loadingBox.addView(ProgressBar(this).apply {
-                isIndeterminate = true
-                indeterminateTintList = ColorStateList.valueOf(GOLD)
-            }, LinearLayout.LayoutParams(dp(26), dp(26)).apply { rightMargin = dp(12) })
-            loadingText = TextView(this).apply { setTextColor(GOLD_LIGHT); textSize = 14f; typeface = Typeface.DEFAULT_BOLD }
+        loadingBox.addView(ShineLine(this), LinearLayout.LayoutParams(dp(if (tvMode) 340 else 240), dp(16)))
+        loadingText = TextView(this).apply {
+            setTextColor(0xB3FFFFFF.toInt()); textSize = 13f; typeface = Typeface.DEFAULT_BOLD
+            letterSpacing = 0.12f; setPadding(0, dp(10), 0, 0)
         }
         loadingBox.addView(loadingText)
         root.addView(loadingBox, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
@@ -809,6 +793,7 @@ class PlayerActivity : AppCompatActivity() {
             rewBtn.visibility = View.GONE
             fwdBtn.visibility = View.GONE
         }
+        actionBar.addView(barBtn("PiP") { enterPip() })
         setContentView(root)
         if (tvMode) playerView.requestFocus()
         showControls()
@@ -859,8 +844,8 @@ class PlayerActivity : AppCompatActivity() {
         order = sources.indices.sortedWith(compareBy<Int>(
             { if (likelyUnplayable(it)) 1 else 0 },
             { prefRank(it) },
-            { rank(sources[it].third) },
-            { if (sources[it].third in 1..1080) -sources[it].third else sources[it].third }
+            { if (!hdrEnabled && sources[it].third > 1080) 1 else 0 },
+            { -sources[it].third }
         ))
     }
 
@@ -1679,6 +1664,23 @@ class PlayerActivity : AppCompatActivity() {
         p.setMediaItem(b.build(), pos)
         p.prepare()
         p.playWhenReady = true
+    }
+
+    private fun enterPip() {
+        try {
+            val b = android.app.PictureInPictureParams.Builder().setAspectRatio(android.util.Rational(16, 9))
+            enterPictureInPictureMode(b.build())
+        } catch (_: Exception) {}   // device without picture-in-picture
+    }
+
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        if (player?.playWhenReady == true) enterPip()
+    }
+
+    override fun onPictureInPictureModeChanged(inPip: Boolean, config: android.content.res.Configuration) {
+        super.onPictureInPictureModeChanged(inPip, config)
+        if (inPip) hideControls() else showControls()
     }
 
     override fun onStop() {

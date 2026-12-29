@@ -45,8 +45,11 @@ import java.net.URL
  */
 class EmbedActivity : AppCompatActivity() {
     private lateinit var web: WebView
-    private lateinit var bar: LinearLayout
-    private lateinit var playBtn: Button
+    private lateinit var bar: FrameLayout
+    private lateinit var seek: android.widget.SeekBar
+    private lateinit var time: TextView
+    private var vod = false      // YouTube trailer / video: can seek
+    private lateinit var playBtn: android.widget.ImageButton
     private lateinit var aspectBtn: Button
     private var anyfilm = false
     private lateinit var loader: LinearLayout
@@ -58,7 +61,7 @@ class EmbedActivity : AppCompatActivity() {
     private var aspect = 2
     private val aspectNames = arrayOf("Fit", "Fill", "Stretch")
 
-    private val ACCENT = Color.parseColor("#E73F93")
+    private val ACCENT = Color.WHITE
     private val base = "https://com.uhdstream.app/"
     private val hideBar = Runnable { bar.visibility = View.GONE }
 
@@ -87,6 +90,49 @@ class EmbedActivity : AppCompatActivity() {
         web.evaluateJavascript(if (anyfilm) ANYFILM_TOGGLE else "toggle()", null)
     }
 
+    private fun iconBtn(icon: Int, action: () -> Unit) = android.widget.ImageButton(this).apply {
+        setImageResource(icon)
+        scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
+        setPadding(dp(14), dp(14), dp(14), dp(14))
+        isFocusable = true
+        isFocusableInTouchMode = tv
+        fun paint(on: Boolean) {
+            background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(if (on) Color.WHITE else 0x66000000) }
+            setColorFilter(if (on) Color.BLACK else Color.WHITE)
+        }
+        paint(false)
+        setOnFocusChangeListener { _, has -> paint(has) }
+        setOnClickListener { showBar(); action() }
+    }
+
+    private fun seekBy(sec: Int) {
+        if (vod) web.evaluateJavascript("if(window.p&&p.seekTo)p.seekTo(p.getCurrentTime()+($sec),true)", null)
+    }
+
+    private fun clock(s: Int) = if (s >= 3600) "%d:%02d:%02d".format(s / 3600, s / 60 % 60, s % 60) else "%d:%02d".format(s / 60, s % 60)
+
+    // Keeps the seek bar, play icon and buffering line in step with the YouTube player
+    private val tick = object : Runnable {
+        override fun run() {
+            if (isDestroyed) return
+            web.evaluateJavascript("(window.p&&p.getDuration)?[p.getCurrentTime()|0,p.getDuration()|0,p.getPlayerState()]:null") { r ->
+                val v = r.trim('[', ']').split(",").mapNotNull { it.toIntOrNull() }
+                if (v.size == 3) {
+                    if (!seek.isPressed) { seek.max = v[1]; seek.progress = v[0] }
+                    time.text = clock(v[0]) + " / " + clock(v[1])
+                    playBtn.setImageResource(if (v[2] == 1 || v[2] == 3) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play)
+                    if (!loaderOn) {
+                        val buffering = v[2] == 3
+                        loader.setBackgroundColor(Color.TRANSPARENT)
+                        loader.alpha = 1f
+                        loader.visibility = if (buffering) View.VISIBLE else View.GONE
+                    }
+                }
+            }
+            web.postDelayed(this, 500)
+        }
+    }
+
     // Hide the loading screen once the video really plays (or after 25 s, so it can never stay stuck)
     private val pollPlaying = object : Runnable {
         override fun run() {
@@ -107,10 +153,7 @@ class EmbedActivity : AppCompatActivity() {
     private fun hideLoader() {
         if (!loaderOn) return
         loaderOn = false
-        loader.animate().alpha(0f).setDuration(250).withEndAction {
-            loader.visibility = View.GONE
-            shine.stop()
-        }.start()
+        loader.visibility = View.GONE
     }
 
     private fun applyAspect() {
@@ -127,6 +170,14 @@ class EmbedActivity : AppCompatActivity() {
                     showBar()
                     return true
                 }
+            }
+            val k = event.keyCode
+            if (vod && (k == KeyEvent.KEYCODE_MEDIA_REWIND || k == KeyEvent.KEYCODE_MEDIA_FAST_FORWARD ||
+                        bar.visibility != View.VISIBLE && (k == KeyEvent.KEYCODE_DPAD_LEFT || k == KeyEvent.KEYCODE_DPAD_RIGHT))) {
+                seekBy(if (k == KeyEvent.KEYCODE_MEDIA_REWIND || k == KeyEvent.KEYCODE_DPAD_LEFT) -10 else 10)
+                showBar()
+                playBtn.requestFocus()
+                return true
             }
             if (bar.visibility != View.VISIBLE) {
                 // First key press only brings the controls back, with focus on Play / Pause
@@ -156,7 +207,7 @@ class EmbedActivity : AppCompatActivity() {
                 cornerRadius = dp(10).toFloat()
                 setColor(if (on) ACCENT else 0x66000000)
             }
-            setTextColor(if (on) Color.parseColor("#101624") else Color.WHITE)
+            setTextColor(if (on) Color.BLACK else Color.WHITE)
         }
         paint(false)
         setOnFocusChangeListener { _, has -> paint(has) }
@@ -175,6 +226,7 @@ class EmbedActivity : AppCompatActivity() {
         val url = d.getJSONArray("sources").getJSONObject(0).getString("url")
         val twitch = url.contains("twitch.tv")
         anyfilm = url.contains("anyfilmtv.pages.dev")
+        vod = !d.optBoolean("live", false) && !twitch && !anyfilm
 
         web = WebView(this).apply {
             setBackgroundColor(Color.BLACK)
@@ -190,6 +242,7 @@ class EmbedActivity : AppCompatActivity() {
             // The page never takes remote focus; our own buttons do (otherwise D-pad Down "falls into" the page and the buttons stop responding)
             isFocusable = false
             isFocusableInTouchMode = false
+            descendantFocusability = android.view.ViewGroup.FOCUS_BLOCK_DESCENDANTS
             if (anyfilm) webViewClient = object : WebViewClient() {
                 override fun onPageFinished(view: WebView, url: String?) {
                     view.evaluateJavascript(anyfilmJs(), null)   // hide the site's own buttons, go full screen
@@ -197,25 +250,57 @@ class EmbedActivity : AppCompatActivity() {
             }
         }
 
-        bar = LinearLayout(this).apply {
+        val top = LinearLayout(this).apply {
             gravity = Gravity.CENTER_VERTICAL
-            background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(0xEE000000.toInt(), 0x00000000))
-            setPadding(dp(24), dp(8), dp(24), dp(22))
+            setPadding(dp(24), dp(10), dp(24), dp(10))
         }
-        bar.addView(btn("←") { finish() }, LinearLayout.LayoutParams(-2, -2))
-        bar.addView(TextView(this).apply {
+        top.addView(btn("←") { finish() }, LinearLayout.LayoutParams(-2, -2))
+        top.addView(TextView(this).apply {
             text = d.optString("title"); setTextColor(Color.WHITE); textSize = 15f; maxLines = 1
             ellipsize = android.text.TextUtils.TruncateAt.END; setPadding(dp(14), 0, dp(14), 0)
         }, LinearLayout.LayoutParams(0, -2, 1f))
-        playBtn = btn("Play / Pause") { togglePlay() }
-        bar.addView(playBtn, lp())
+
+        playBtn = iconBtn(android.R.drawable.ic_media_pause) { togglePlay() }
+        val middle = LinearLayout(this).apply { gravity = Gravity.CENTER }
+        fun mid(v: View, size: Int) = middle.addView(v, LinearLayout.LayoutParams(dp(size), dp(size)).apply { leftMargin = dp(28); rightMargin = dp(28) })
+        if (vod) mid(iconBtn(android.R.drawable.ic_media_rew) { seekBy(-10) }, 64)
+        mid(playBtn, 80)
+        if (vod) mid(iconBtn(android.R.drawable.ic_media_ff) { seekBy(10) }, 64)
+
+        seek = android.widget.SeekBar(this).apply {
+            progressTintList = android.content.res.ColorStateList.valueOf(Color.WHITE)
+            thumbTintList = android.content.res.ColorStateList.valueOf(Color.WHITE)
+            keyProgressIncrement = 10
+            setOnFocusChangeListener { v, has -> v.scaleY = if (has) 1.6f else 1f }
+            setOnSeekBarChangeListener(object : android.widget.SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(b: android.widget.SeekBar, v: Int, user: Boolean) {
+                    if (user) { showBar(); web.evaluateJavascript("p.seekTo($v,true)", null) }
+                }
+                override fun onStartTrackingTouch(b: android.widget.SeekBar) {}
+                override fun onStopTrackingTouch(b: android.widget.SeekBar) {}
+            })
+        }
+        time = TextView(this).apply { setTextColor(Color.WHITE); textSize = 13f }
+        val bottom = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(32), 0, dp(32), dp(12)) }
+        if (vod) bottom.addView(LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            addView(seek, LinearLayout.LayoutParams(0, dp(32), 1f)); addView(time)
+        })
+        val actions = LinearLayout(this)
         aspectBtn = btn(aspectNames[aspect]) { b ->
             aspect = (aspect + 1) % aspectNames.size
             b.text = aspectNames[aspect]
             applyAspect()
         }
-        bar.addView(aspectBtn, lp())
-        if (!twitch && !anyfilm) bar.addView(btn("Speed") { speedDialog() }, lp())
+        actions.addView(aspectBtn, lp())
+        if (!twitch && !anyfilm) actions.addView(btn("Speed") { speedDialog() }, lp())
+        actions.addView(btn("PiP") { enterPip() }, lp())
+        bottom.addView(actions)
+
+        bar = FrameLayout(this).apply { setBackgroundColor(0x77000000) }
+        bar.addView(top, FrameLayout.LayoutParams(-1, -2, Gravity.TOP))
+        bar.addView(middle, FrameLayout.LayoutParams(-1, -2, Gravity.CENTER))
+        bar.addView(bottom, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
 
         // Loading screen while the channel starts: white shining line + "Loading" (taps pass through to the page)
         shine = ShineLine(this)
@@ -238,18 +323,27 @@ class EmbedActivity : AppCompatActivity() {
 
         val root = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
         root.addView(web, FrameLayout.LayoutParams(-1, -1))
+        // Blocker: no touch ever reaches the embedded page, so its own buttons cannot work
+        val gestures = android.view.GestureDetector(this, object : android.view.GestureDetector.SimpleOnGestureListener() {
+            override fun onDown(e: MotionEvent) = true
+            override fun onSingleTapConfirmed(e: MotionEvent): Boolean {
+                if (bar.visibility == View.VISIBLE) hideBarNow() else showBar()
+                return true
+            }
+            override fun onDoubleTap(e: MotionEvent): Boolean {
+                seekBy(if (e.x < window.decorView.width / 2) -10 else 10)
+                return true
+            }
+        })
+        val blocker = View(this).apply { setOnTouchListener { _, e -> gestures.onTouchEvent(e); true } }
+        root.addView(blocker, FrameLayout.LayoutParams(-1, -1))
         root.addView(loader, FrameLayout.LayoutParams(-1, -1))
-        root.addView(bar, FrameLayout.LayoutParams(-1, -2, Gravity.TOP))
+        root.addView(bar, FrameLayout.LayoutParams(-1, -1))
         setContentView(root)
 
         WindowCompat.setDecorFitsSystemWindows(window, false)
         WindowInsetsControllerCompat(window, window.decorView).hide(WindowInsetsCompat.Type.systemBars())
 
-        // Tap the screen to show / hide the controls
-        web.setOnTouchListener { _, e ->
-            if (e.action == MotionEvent.ACTION_UP) { if (bar.visibility == View.VISIBLE) hideBarNow() else showBar() }
-            false
-        }
         // Back: 1st press hides the controls, 2nd press leaves the player
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() { if (bar.visibility == View.VISIBLE) hideBarNow() else finish() }
@@ -258,6 +352,7 @@ class EmbedActivity : AppCompatActivity() {
         if (tv) playBtn.requestFocus()
         loadStart = android.os.SystemClock.uptimeMillis()
         web.postDelayed(pollPlaying, 500)
+        web.postDelayed(tick, 500)
 
         if (anyfilm) {
             web.loadUrl(url)
@@ -282,7 +377,7 @@ class EmbedActivity : AppCompatActivity() {
     // YouTube / Twitch iframe: 16:9 box centred on screen, then Fit (as is), Fill (uniform zoom to cover) or Stretch (to the whole screen, +9%)
     private fun show(script: String) = web.loadDataWithBaseURL(base,
         "<style>html,body{margin:0;width:100%;height:100%;background:#000000;overflow:hidden}#p{width:100%;height:100%}" +
-        "iframe{position:fixed;left:50%;top:50%;width:100vw!important;height:56.25vw!important;border:0}</style><div id=\"p\"></div>" +
+        "iframe{position:fixed;left:50%;top:50%;width:100vw!important;height:calc(56.25vw + 400px)!important;border:0}</style><div id=\"p\"></div>" +
         "<script>var AM=$aspect;function setAspect(m){AM=m;fit()}" +
         "function fit(){var f=document.querySelector('iframe');if(!f)return;var vr=innerHeight/(innerWidth*0.5625),t;" +
         "if(AM==0)t='scale(1,1)';else if(AM==1){var s=Math.max(1,vr);t='scale('+s+','+s+')'}else t='scale(1.09,'+(vr*1.09)+')';" +
@@ -342,11 +437,23 @@ class EmbedActivity : AppCompatActivity() {
         }.show()
     }
 
-    override fun onPause() { super.onPause(); web.onPause() }
+    private fun enterPip() {
+        try {
+            enterPictureInPictureMode(android.app.PictureInPictureParams.Builder().setAspectRatio(android.util.Rational(16, 9)).build())
+        } catch (_: Exception) {}
+    }
+    override fun onUserLeaveHint() { super.onUserLeaveHint(); enterPip() }
+    override fun onPictureInPictureModeChanged(inPip: Boolean, config: android.content.res.Configuration) {
+        super.onPictureInPictureModeChanged(inPip, config)
+        if (inPip) hideBarNow() else showBar()
+    }
+    override fun onPause() { super.onPause(); if (!isInPictureInPictureMode) web.onPause() }
+    override fun onStop() { super.onStop(); web.onPause() }
     override fun onResume() { super.onResume(); web.onResume() }
     override fun onDestroy() {
         loaderOn = false
         web.removeCallbacks(pollPlaying)
+        web.removeCallbacks(tick)
         shine.stop()
         web.destroy()
         super.onDestroy()

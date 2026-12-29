@@ -243,17 +243,6 @@ class LocalFilesActivity : AppCompatActivity() {
         if (hasFocus && grant.visibility == View.VISIBLE) focusFirst()
     }
 
-    // While access is missing, the grant button is the only thing to do: OK on the remote always presses it
-    override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
-        val k = event.keyCode
-        if (grant.visibility == View.VISIBLE && (k == android.view.KeyEvent.KEYCODE_DPAD_CENTER ||
-                    k == android.view.KeyEvent.KEYCODE_ENTER || k == android.view.KeyEvent.KEYCODE_NUMPAD_ENTER)) {
-            if (event.action == android.view.KeyEvent.ACTION_UP) askPermission()
-            return true
-        }
-        return super.dispatchKeyEvent(event)
-    }
-
     /** Give the remote something selected: leaves touch mode, which TV boxes need. */
     private fun focusFirst() {
         val target: View = when {
@@ -279,6 +268,11 @@ class LocalFilesActivity : AppCompatActivity() {
     override fun dispatchKeyEvent(e: KeyEvent): Boolean {
         val ok = e.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || e.keyCode == KeyEvent.KEYCODE_ENTER ||
             e.keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER || e.keyCode == KeyEvent.KEYCODE_BUTTON_A
+        // While access is missing, OK always presses the grant button
+        if (ok && grant.visibility == View.VISIBLE) {
+            if (e.action == KeyEvent.ACTION_UP) askPermission()
+            return true
+        }
         if (ok && list.hasFocus()) {
             val i = list.selectedItemPosition
             if (e.action == KeyEvent.ACTION_UP && i in entries.indices) open(entries[i])
